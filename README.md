@@ -75,3 +75,7 @@ Engine: [Basalt](https://github.com/jesdga95/basalt) on Blackwell (G4); the comm
 ## Status
 
 The L4 path is tested end to end. The G4 path uses the same scripts but hasn't been booted: Colab returned 503 for every G4 request while this was written.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

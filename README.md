@@ -1,12 +1,31 @@
 # qwen4-colab
 
-Run an uncensored **Qwen4-35B-A3B** on a Google Colab GPU (L4 or G4), reachable at a stable HTTPS URL of your own through a Cloudflare Tunnel, and use it as the model behind a coding agent such as [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent).
+> Run an uncensored **Qwen4-35B-A3B** coding agent 24/7 on a Google Colab GPU, at a stable HTTPS URL of your own, for the price of a Google AI Ultra plan you may already have.
 
-- `./l4-up` / `./l4-down`: start or stop it on a Colab L4 (24 GB). About 7 minutes to ready.
-- `./g4-up` / `./g4-down`: the same on a G4 (RTX PRO 6000 Blackwell, 96 GB), when Colab has capacity.
-- Stops itself after 20 idle minutes or 8 hours. Nothing bills until Colab actually assigns a GPU.
+[![License: MIT](https://img.shields.io/github/license/jameswross2003/qwen4-colab)](LICENSE)
+[![Write-up](https://img.shields.io/badge/write--up-jameswross.com-111?logo=readme&logoColor=white)](https://jameswross.com/writing/colab-qwen4-l4-g4-h100/)
+[![Google Colab](https://img.shields.io/badge/Google%20Colab-L4%20%7C%20G4-F9AB00?logo=googlecolab&logoColor=white)](https://colab.research.google.com)
+[![Model](https://img.shields.io/badge/model-Qwen4--35B--A3B%20NVFP4-blue?logo=huggingface&logoColor=white)](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-Basalt)
+[![Engine](https://img.shields.io/badge/engine-Basalt%20%2F%20Basalt--Ada-6e40c9)](https://github.com/KurrynDev13/Basalt-Ada)
+[![Cloudflare Tunnel](https://img.shields.io/badge/Cloudflare-Tunnel-F38020?logo=cloudflare&logoColor=white)](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)
+[![API](https://img.shields.io/badge/API-OpenAI%20compatible-412991?logo=openai&logoColor=white)](#setup)
+[![L4 tested](https://img.shields.io/badge/L4-tested-brightgreen)](#status)
+[![G4](https://img.shields.io/badge/G4-untested-lightgrey)](#status)
 
-Full write-up, measurements and the story of what broke: **https://jameswross.com/writing/colab-qwen4-l4-g4-h100/**
+---
+
+The model sits behind a coding agent such as [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent), and the agent can hand bulk work to Gemini subagents through the Antigravity CLI on the same subscription.
+
+## Features
+
+- 🚀 **One command up, one command down:** `./l4-up` / `./l4-down` on a Colab L4 (24 GB, about 7 minutes to ready), `./g4-up` / `./g4-down` on a G4 (RTX PRO 6000 Blackwell, 96 GB) when Colab has capacity.
+- 🔗 **Stable URL:** a named Cloudflare Tunnel puts the model at `https://<your-host>/v1` every boot, with an API key in front.
+- 💸 **Cost guards:** stops itself after 20 idle minutes or 8 hours. Nothing bills until Colab actually assigns a GPU, and `colab-down` prints the compute units used.
+- 🔁 **Survives Colab's quirks:** checks that a GPU was really assigned (a 503 still exits 0), retries flaky uploads, runs the server detached and supervises it from your machine.
+- 🧠 **Agent-ready:** OpenAI-compatible API, reasoning returned in `reasoning_content`, and a drop-in [pi provider config](examples/pi-models.json) tuned to keep the prompt cache working.
+- 📌 **Pinned engine:** the L4 profile pins the Basalt-Ada release that was tested, because `latest` moves.
+
+Full write-up, measurements and the story of what broke: **[jameswross.com/writing/colab-qwen4-l4-g4-h100](https://jameswross.com/writing/colab-qwen4-l4-g4-h100/)**
 
 > **Read this first.** Colab's terms restrict web services and remote proxies. Serving a model through a tunnel to your own agent is a grey area. Keep it on demand, for yourself, and don't serve other people from it: the account at risk is the Google account that pays for your plan.
 

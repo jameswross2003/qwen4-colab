@@ -1,0 +1,7 @@
+config.env
+logs/
+*.token
+api.key
+.DS_Store
+__pycache__/
+.wrangler/

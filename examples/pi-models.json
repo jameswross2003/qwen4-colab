@@ -1,0 +1,25 @@
+{
+  "providers": {
+    "colab": {
+      "baseUrl": "https://qwen4.example.com/v1",
+      "api": "openai-completions",
+      "apiKey": "!cat ~/.config/qwen4/api.key",
+      "compat": {
+        "supportsDeveloperRole": false,
+        "supportsReasoningEffort": true,
+        "thinkingFormat": "openai",
+        "maxTokensField": "max_tokens"
+      },
+      "models": [
+        {
+          "id": "qwen4",
+          "name": "Qwen4-35B-A3B on Colab",
+          "reasoning": true,
+          "input": ["text"],
+          "contextWindow": 150000,
+          "maxTokens": 32768
+        }
+      ]
+    }
+  }
+}

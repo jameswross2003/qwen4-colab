@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Stop whichever Qwen4 Colab GPU is running (billing stops) and clean up local state.
+# Usage: colab-down          (stops the active one; also sweeps any leftover qwen4-* sessions)
+set -uo pipefail
+DIR="$(cd "$(dirname "$0")" && pwd)"; RUN="$DIR/logs"
+[[ -f "$RUN/active" ]] && source "$RUN/active"
+
+if [[ -f "$RUN/supervisor.pid" ]]; then
+  PID=$(cat "$RUN/supervisor.pid")
+  pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null   # the waiting `colab exec` and its wrapper
+fi
+if [[ -f "$RUN/started_at" ]]; then
+  mins=$(( ($(date +%s) - $(cat "$RUN/started_at")) / 60 ))
+  echo "${PROFILE:-?} ran ~${mins} min (~$(python3 -c "print(round($mins/60*${CU_PER_HOUR:-10},1))") CU)"
+fi
+for s in $(colab sessions </dev/null 2>/dev/null | grep -oE 'qwen4-[a-z0-9]+' | sort -u); do
+  colab stop -s "$s" </dev/null 2>&1 | tail -1
+done
+rm -f "$RUN/supervisor.pid" "$RUN/started_at" "$RUN/active"
+if colab sessions </dev/null 2>/dev/null | grep -q "qwen4-"; then
+  echo "WARNING: a qwen4 session is still listed by 'colab sessions'. Try: colab stop --all"; exit 1
+fi
+echo "stopped: no qwen4 sessions left"

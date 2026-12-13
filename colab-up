@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Start Qwen4 on a Colab GPU and wait until https://$PUBLIC_HOST/v1 answers.
+# Usage: colab-up <g4|l4> [--fg]       (--fg streams the boot log)
+#        ENGINE=llamacpp ./colab-up l4  (override any profile setting via env)
+#        ALLOC_WAIT_MIN=60 ./colab-up g4 (keep asking for a GPU longer)
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")" && pwd)"
+PROFILE="${1:-}"; FG="${2:-}"
+[[ -f "$DIR/profiles/$PROFILE.env" ]] || { echo "usage: colab-up <$(ls "$DIR/profiles" | sed 's/\.env//' | paste -sd'|' -)> [--fg]"; exit 1; }
+# profile values, but anything already set in the environment wins
+OVR=$(env | grep -E '^(ENGINE|ENGINE_[A-Z_]+|MODEL_[A-Z_]+|MAX_[A-Z_]+|KV|LLAMA_[A-Z_]+|IDLE_MINUTES)=' || true)
+source "$DIR/common.env"; source "$DIR/profiles/$PROFILE.env"
+while IFS= read -r kv; do [[ -n "$kv" ]] && export "${kv?}"; done <<< "$OVR"
+SESSION="qwen4-$PROFILE"
+RUN="$DIR/logs"; mkdir -p "$RUN"
+TAG=$(echo "$PROFILE" | tr a-z A-Z)
+
+for f in tunnel.token api.key; do
+  [[ -s "$SECRETS/$f" ]] || { echo "missing $SECRETS/$f: run ./tunnel-setup.sh first"; exit 1; }
+done
+if [[ -f "$RUN/supervisor.pid" ]] && kill -0 "$(cat "$RUN/supervisor.pid")" 2>/dev/null; then
+  echo "already running: $(cat "$RUN/active" 2>/dev/null). Only one GPU can hold the tunnel. ./colab-down first."; exit 0
+fi
+
+# Allocation: `colab new` exits 0 even on HTTP 503, so verify with `colab sessions` and retry.
+ALLOC_WAIT_MIN="${ALLOC_WAIT_MIN:-20}"
+echo "== allocating $GPU session '$SESSION' (engine: $ENGINE, retrying up to $ALLOC_WAIT_MIN min)"
+alloc_deadline=$(( $(date +%s) + ALLOC_WAIT_MIN*60 )); try=0
+until colab sessions </dev/null 2>/dev/null | grep -q "$SESSION"; do
+  if (( $(date +%s) > alloc_deadline )); then
+    echo "no $GPU capacity after $ALLOC_WAIT_MIN min ($try tries). Nothing is running or billing."; exit 2
+  fi
+  try=$((try+1))
+  msg=$(COLAB_CLI_ASSIGN_RETRIES=0 colab new -s "$SESSION" --gpu "$GPU" </dev/null 2>&1 | tail -1 || true)
+  echo "   try $try $(date +%H:%M): ${msg:0:110}"
+  colab sessions </dev/null 2>/dev/null | grep -q "$SESSION" || sleep 60
+done
+echo "== $GPU allocated"
+date +%s > "$RUN/started_at"
+printf 'PROFILE=%s\nSESSION=%s\nCU_PER_HOUR=%s\n' "$PROFILE" "$SESSION" "$CU_PER_HOUR" > "$RUN/active"
+
+echo "== uploading config + secrets"
+export PROFILE GPU_MATCH ENGINE ENGINE_REPO ENGINE_VERSION MODEL_REPO MODEL_FILE MODEL_ALIAS MAX_CONTEXT KV \
+  MAX_RUNNING ENGINE_ARGS ENGINE_CONFIG IDLE_MINUTES MAX_HOURS PUBLIC_HOST SERVE_PORT
+export LLAMA_REPO="${LLAMA_REPO:-}" LLAMA_QUANT="${LLAMA_QUANT:-}" LLAMA_ENGRAM_GLOB="${LLAMA_ENGRAM_GLOB:-}" LLAMA_ARGS="${LLAMA_ARGS:-}"
+python3 - "$RUN/cfg.json" <<'EOF'
+import json, os, sys
+e = os.environ
+json.dump({"profile": e["PROFILE"], "gpu_match": e["GPU_MATCH"], "engine": e["ENGINE"],
+  "engine_repo": e["ENGINE_REPO"], "engine_version": e["ENGINE_VERSION"],
+  "model_repo": e["MODEL_REPO"], "model_file": e["MODEL_FILE"], "alias": e["MODEL_ALIAS"],
+  "max_context": int(e["MAX_CONTEXT"]), "kv": e["KV"], "max_running": int(e["MAX_RUNNING"]),
+  "engine_args": e["ENGINE_ARGS"], "engine_config": json.loads(e["ENGINE_CONFIG"] or "{}"),
+  "llama_repo": e["LLAMA_REPO"], "llama_quant": e["LLAMA_QUANT"],
+  "llama_engram_glob": e["LLAMA_ENGRAM_GLOB"], "llama_args": e["LLAMA_ARGS"],
+  "idle_minutes": int(e["IDLE_MINUTES"]), "max_hours": float(e["MAX_HOURS"]),
+  "public_host": e["PUBLIC_HOST"], "port": int(e["SERVE_PORT"])}, open(sys.argv[1], "w"), indent=1)
+EOF
+# colab's exec websocket drops now and then ("Connection was lost"): retry each step
+# Each attempt gets 90 s: a colab exec/upload can hang forever on a half-open websocket.
+t90() { perl -e 'alarm 90; exec @ARGV' "$@"; }
+retry() { local n; for n in 1 2 3 4 5; do "$@" </dev/null >/dev/null 2>&1 && return 0; echo "   retry $n: $*"; sleep 5; done; echo "failed: $*"; return 1; }
+mkdirs() { t90 colab exec -s "$SESSION" <<< 'import os; os.makedirs("/content/qwen4", exist_ok=True); print("ok")' 2>&1 | grep -q '^ok'; }
+retry mkdirs
+retry t90 colab upload -s "$SESSION" "$RUN/cfg.json" /content/qwen4/cfg.json
+retry t90 colab upload -s "$SESSION" "$SECRETS/tunnel.token" /content/qwen4/tunnel.token
+retry t90 colab upload -s "$SESSION" "$SECRETS/api.key" /content/qwen4/api.key
+retry t90 colab upload -s "$SESSION" "$DIR/remote_serve.py" /content/qwen4/remote_serve.py
+[[ -s "$SECRETS/hf.token" ]] && retry t90 colab upload -s "$SESSION" "$SECRETS/hf.token" /content/qwen4/hf.token
+
+# Supervisor (Mac side): starts remote_serve.py detached on the VM, polls its log every 30 s with short
+# execs (a long exec websocket drops), and runs `colab stop` when the server stops/fails/exits.
+LOG="$RUN/serve-$PROFILE-$(date +%Y%m%d-%H%M%S).log"; : > "$LOG"; ln -sf "$LOG" "$RUN/serve.log"
+nohup python3 "$DIR/supervise.py" "$SESSION" "$LOG" "$RUN" >> "$LOG" 2>&1 < /dev/null &
+echo $! > "$RUN/supervisor.pid"
+echo "== server started on the VM, log: $LOG"
+
+deadline=$(( $(date +%s) + BOOT_TIMEOUT_MIN*60 ))
+[[ "$FG" == "--fg" ]] && { tail -n +1 -f "$LOG" & TAILPID=$!; trap 'kill $TAILPID 2>/dev/null' EXIT; }
+while :; do
+  if grep -q "$TAG READY" "$LOG"; then
+    code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat "$SECRETS/api.key")" "https://$PUBLIC_HOST/v1/models" || true)
+    echo; echo "READY on $GPU: https://$PUBLIC_HOST/v1  (model: $MODEL_ALIAS, /v1/models -> HTTP $code)"
+    echo "Auto-stop after $IDLE_MINUTES idle min or $MAX_HOURS h. ./colab-down to stop now."
+    exit 0
+  fi
+  if grep -q "$TAG FAIL\|stopping session" "$LOG"; then
+    echo; echo "BOOT FAILED:"; grep -E "$TAG FAIL|Error|error" "$LOG" | tail -6; echo "full log: $LOG"
+    "$DIR/colab-down" >/dev/null 2>&1 || true; exit 1
+  fi
+  if (( $(date +%s) > deadline )); then
+    echo; echo "not ready after $BOOT_TIMEOUT_MIN min, stopping. log: $LOG"; "$DIR/colab-down"; exit 1
+  fi
+  [[ "$FG" == "--fg" ]] || echo "   $(date +%H:%M:%S) $(grep -E '^\[[a-z0-9]+ ' "$LOG" | tail -1 | cut -c1-120)"
+  sleep 20
+done

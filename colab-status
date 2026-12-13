@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Which GPU is up, for how long, estimated CU, and whether the public endpoint answers.
+DIR="$(cd "$(dirname "$0")" && pwd)"; source "$DIR/common.env"; RUN="$DIR/logs"
+echo "colab sessions:"; colab sessions </dev/null 2>&1 | sed 's/^/  /'
+if [[ -f "$RUN/supervisor.pid" ]] && kill -0 "$(cat "$RUN/supervisor.pid")" 2>/dev/null; then
+  source "$RUN/active"
+  mins=$(( ($(date +%s) - $(cat "$RUN/started_at" 2>/dev/null || date +%s)) / 60 ))
+  echo "active: $PROFILE, up ~${mins} min (~$(python3 -c "print(round($mins/60*$CU_PER_HOUR,1))") CU)"
+else echo "active: none"; fi
+code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(cat "$SECRETS/api.key" 2>/dev/null)" "https://$PUBLIC_HOST/v1/models")
+echo "https://$PUBLIC_HOST/v1/models -> HTTP $code  (200 up; 530/502 = nothing behind the tunnel)"
+[[ -e "$RUN/serve.log" ]] && { echo "last log lines:"; grep -E '^\[[a-z0-9]+ ' "$RUN/serve.log" | tail -5 | sed 's/^/  /'; }
+
+echo "--- Colab balance"; colab usage </dev/null 2>&1 | tail -3

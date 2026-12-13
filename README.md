@@ -76,6 +76,10 @@ Engine: [Basalt](https://github.com/jesdga95/basalt) on Blackwell (G4); the comm
 
 The L4 path is tested end to end. The G4 path uses the same scripts but hasn't been booted: Colab returned 503 for every G4 request while this was written.
 
+## Author
+
+Built and maintained by **James Ross**. More of what I build, and write-ups on how I build it: [jameswross.com](https://jameswross.com) · [GitHub](https://github.com/jameswross2003)
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

@@ -89,7 +89,7 @@ Engine: [Basalt](https://github.com/jesdga95/basalt) on Blackwell (G4); the comm
 - Cloudflare blocks Python's default `urllib` User-Agent (error 1010). Send your own.
 - Basalt logs requests in its own format; the idle detector matches it.
 - Above roughly 123K-155K tokens of context the prompt cache stops reusing the prompt. Keep your client's context window at 150K (the pi example does).
-- Pin `ENGINE_VERSION`. `latest` changed mid-day while this was being built.
+- Pin `ENGINE_VERSION`. `latest` changed twice in one day while this was being built, and `v0.7.3-ada.2` doesn't run on an L4 at all (`i8 gemm: bit planes require sm_90+ TMA`). Known good: `v0.7.2-ada.6`, `v0.7.2-ada.7`. Test a new release with one boot before you move the pin.
 
 ## Status
 
